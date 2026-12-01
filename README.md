@@ -93,3 +93,6 @@ You can switch between high/low volume using a hardware switch. (I use the audio
 Set the switch pin to to -1 to disable (in which case only high volume is used. The config key is still `vh` and `vl` is ignored.)  
 When setting a new volume using `v.`-commands, the current selected mode is updated (meaning low can be bigger than high; it's not actually enforced).  
 On startup, the selected volume depends on the switch state.  
+
+
+<sub>Note: Depending on your "Disable absolute volume" setting in Android's developer options, any volume modifications might just change the volume your phone is set to.</sub>
