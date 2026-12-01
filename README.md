@@ -10,7 +10,7 @@ Features, in addition to bluetooth audio:
 - Button to play/pause from the ESP device
 - Easily switch between set high/low volume values with a hardware switch
 
-Depends on [ESP32-A2DP](https://github.com/pschatzmann/ESP32-A2DP) and [AudioTools](https://github.com/pschatzmann/arduino-audio-tools) (set in `platformio.ini`.)
+Depends on [ESP32-A2DP](https://github.com/pschatzmann/ESP32-A2DP) and [AudioTools](https://github.com/pschatzmann/arduino-audio-tools) (set in [platformio.ini](platformio.ini).)
 
 ## Installation & Usage
 
@@ -21,10 +21,10 @@ cd AudioReceiver
 
 Get [PlatformIO](https://platformio.org/).  
 
-Configure Bluetooth name, default volume and I2S/Button/Switch pins in `src/config.h`. Defaults are listed there.  
+Configure Bluetooth name, default volume and I2S/Button/Switch pins in [src/config.h](src/config.h). Defaults are listed there.  
 You can also change the volume without re-flashing new default values by using BluetoothSerial, either until device restart or permanently.  
 To permanently configure settings, you need to flash a config file:
-- Create `data/config.ini` (or whatever name you specified in `src/config.h`; needs to be within the `data/` directory within the project root)
+- Create `data/config.ini` (or whatever name you specified in [config.h](src/config.h); needs to be within the `data/` directory within the project root)
 - Write default configuration. Example:
 ```ini
 ## volume
@@ -42,15 +42,17 @@ s=MyWifiSSID
 # password (currently unused)
 p=MyWiFiPassword
 ```
-- After creating the config file, run "Build Filesystem Image" in PlatformIO or `platformio run --target buildfs --environment esp32dev`
-- Flash the image to ESP using "Upload Filesystem Image" or `platformio run --target uploadfs --environment esp32dev`
-(Keys can be single characters or strings; it's just mostly chars here because initially the system only supported single-char config keys.)  
+- After creating the config file, run "Build Filesystem Image" in PlatformIO or `platformio run --target buildfs --environment esp32dev`  
+- Flash the image to ESP using "Upload Filesystem Image" or `platformio run --target uploadfs --environment esp32dev`  
 
-**Flashing the program using PlatformIO**
+Replace esp32dev with whatever device you're using (specified in [platformio.ini](platformio.ini); see a full list of boards PIO supports along with their board ID [here](https://docs.platformio.org/en/latest/boards/index.html)).  
+(Keys can be characters or strings; it's just mostly single characters here because initially the system only supported single character config keys.)
+
+### Flashing the program using PlatformIO
 Plug the ESP32 into the system.  
 Flash the program with one of those two methods:
 - Open the PlatformIO menu (vscode: left sidebar) and click "Upload" or "Upload and monitor"
-- Run `platformio run --target upload` or `platformio run --target upload --target monitor` (Make sure the platformio binary is in PATH)
+- Run `platformio run --target upload` or `platformio run --target upload --target monitor` (Make sure the platformio binary is in PATH, or use the full path)
 
 WiFi mode (using WiFi for communication instead of BTSerial) may be supported at one point in the future, although currently the config options are useless.  
 
@@ -66,7 +68,7 @@ Commands are terminated with a newline (`\n`).
 - `v+<value>` - Increase volume by value
 - `v-<value>` - Decrease volume by value
 
-- `c` - Print current config (config.ini)
+- `c` - Print entire config file
 - `c.` - Reload config from file without restart
 - `c.<option>` - Print specific config option
 - `c.<option>.<value>` - Change specific config option value
