@@ -19,7 +19,7 @@ git clone https://github.com/Amelith/AudioReceiver.git
 cd AudioReceiver
 ```
 
-Get (PlatformIO)[https://platformio.org/].  
+Get [PlatformIO](https://platformio.org/).  
 
 Configure Bluetooth name, default volume and I2S/Button/Switch pins in `src/config.h`. Defaults are listed there.  
 You can also change the volume without re-flashing new default values by using BluetoothSerial, either until device restart or permanently.  
