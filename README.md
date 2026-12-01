@@ -8,8 +8,9 @@ I use it with an Adafruit UDA1334.
 Features, in addition to bluetooth audio:
 - Controlling volume via Bluetooth Serial
 - Button to play/pause from the ESP device
+- Easily switch between set high/low volume values with a hardware switch
 
-Depends on [ESP32-A2DP](https://github.com/pschatzmann/ESP32-A2DP) and [AudioTools](https://github.com/pschatzmann/arduino-audio-tools)
+Depends on [ESP32-A2DP](https://github.com/pschatzmann/ESP32-A2DP) and [AudioTools](https://github.com/pschatzmann/arduino-audio-tools) (set in `platformio.ini`.)
 
 ## Installation & Usage
 
@@ -20,14 +21,18 @@ cd AudioReceiver
 
 Get (PlatformIO)[https://platformio.org/].  
 
-Configure Bluetooth name, default volume and I2S/Button pins in src/config.h. Defaults are listed there.  
-You can also change the volume without flashing using BluetoothSerial, either until device restart or permanently.  
+Configure Bluetooth name, default volume and I2S/Button/Switch pins in `src/config.h`. Defaults are listed there.  
+You can also change the volume without re-flashing new default values by using BluetoothSerial, either until device restart or permanently.  
 To permanently configure settings, you need to flash a config file:
-- Create data/config.ini (or whatever name you specified in src/config.h; needs to be within the data/ directory)
+- Create `data/config.ini` (or whatever name you specified in `src/config.h`; needs to be within the `data/` directory within the project root)
 - Write default configuration. Example:
 ```ini
-# volume
-v=85
+## volume
+# high volume
+vh=85
+# low volume
+vl=15
+
 # button enable
 b=1
 # mode (either bluetooth or wifi) (currently unused)
@@ -39,6 +44,7 @@ p=MyWiFiPassword
 ```
 - After creating the config file, run "Build Filesystem Image" in PlatformIO or `platformio run --target buildfs --environment esp32dev`
 - Flash the image to ESP using "Upload Filesystem Image" or `platformio run --target uploadfs --environment esp32dev`
+(Keys can be single characters or strings; it's just mostly chars here because initially the system only supported single-char config keys.)  
 
 **Flashing the program using PlatformIO**
 Plug the ESP32 into the system.  
@@ -52,7 +58,7 @@ WiFi mode (using WiFi for communication instead of BTSerial) may be supported at
 
 There's BTSerial Terminals available on the Play Store if you don't want to build your own app for it.  
 The same commands are also accepted via UART Serial.  
-Responses are sent to both UART and BTSerial regardless of where the command was sent.  
+Responses are sent to both UART and BTSerial regardless of where the command was sent (some debug logs on startup are only sent to UART).  
 Commands are terminated with a newline (`\n`).
 
 - `v` - Print current volume
@@ -71,11 +77,17 @@ Writing an unknown configuration value adds it to the file (but the file needs t
 
 Examples:
 ```
-v
-v.60
-v+10
+v       // read current effective volume
+v.60    // set to 60%
+v+10    // add 10% (now 70%)
 
-c
-c.v
-c.v.80
+c       // print entire config
+c.vh    // read default high volume (not the temporary value set via `v.`-commands)
+c.vl.80 // set default low volume to 80
 ```
+
+#### Volume switch
+You can switch between high/low volume using a hardware switch. (I use the audio receiver with different speakers that require different volumes; this simplifies switching between them.)  
+Set the switch pin to to -1 to disable (in which case only high volume is used. The config key is still `vh` and `vl` is ignored.)  
+When setting a new volume using `v.`-commands, the current selected mode is updated (meaning low can be bigger than high; it's not actually enforced).  
+On startup, the selected volume depends on the switch state.  

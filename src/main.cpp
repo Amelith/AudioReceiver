@@ -9,7 +9,10 @@
 
 #include "config.h"
 
-uint8_t volumePercent = DEFAULT_VOLUME_PERCENT;
+uint8_t highVolumePercent = DEFAULT_VOLUME_HIGH_PERCENT;
+uint8_t lowVolumePercent = DEFAULT_VOLUME_LOW_PERCENT;
+bool useHighVolume = true; // true = high volume, false = low volume
+bool switchChanged = false;
 
 bool buttonPressed = false;
 bool enableButton = true;
@@ -22,6 +25,7 @@ BluetoothSerial btSerial;
 void lt(void *pvParameters);
 
 void IRAM_ATTR handleButtonPress();
+void IRAM_ATTR handleSwitchToggle();
 
 void setupA2DP();
 void onAudioStateChanged(esp_a2d_audio_state_t state, void*);
@@ -29,10 +33,10 @@ void onConnectionChanged(esp_a2d_connection_state_t state, void*);
 void onBluetoothSerialConnection(esp_spp_cb_event_t event, esp_spp_cb_param_t* param);
 
 void loadConfig();
-void setConfig(char key, String value);
+void setConfig(String key, String value);
 void mute(bool setVol = true);
 void unmute(bool setVol = true);
-void setVolume(uint8_t percent);
+void setVolume();
 uint8_t volumePercentToValue(uint8_t percent);
 uint8_t volumeValueToPercent(uint8_t value);
 
@@ -55,14 +59,22 @@ void setup() {
     }
     btSerial.register_callback(onBluetoothSerialConnection);
 
+    if (VOLUME_SWITCH >= 0) {
+        pinMode(VOLUME_SWITCH, INPUT_PULLUP);
+        attachInterrupt(digitalPinToInterrupt(VOLUME_SWITCH), handleSwitchToggle, CHANGE);
+        // useHighVolume is read by loadConfig to set initial volume based on switch state
+        useHighVolume = digitalRead(VOLUME_SWITCH) == HIGH;
+    }
+
     if (!SPIFFS.begin(true)) {
         Serial.printf("An error occurred while mounting SPIFFS\n");
         return;
     }
     Serial.printf("SPIFFS mounted successfully\n");
+    // load config before setting up button interrupt to account button enable config
     loadConfig();
 
-    if (enableButton) {
+    if (enableButton && BUTTON >= 0) {
         pinMode(BUTTON, INPUT_PULLUP);
         attachInterrupt(digitalPinToInterrupt(BUTTON), handleButtonPress, FALLING);
     }
@@ -86,12 +98,22 @@ void lt(void *pvParameters) {
             buttonPressed = false;
             if (isPlaying) {
                 a2dpSink.pause();
+                mute();
+                serialPrintf("Paused playback\n");
                 isPlaying = false;
             } else {
                 a2dpSink.play();
+                unmute();
+                serialPrintf("Resumed playback\n");
                 isPlaying = true;
             }
         }
+        if (switchChanged) {
+            switchChanged = false;
+            useHighVolume = digitalRead(VOLUME_SWITCH) == HIGH;
+            setVolume();
+        }
+
         vTaskDelay(pdMS_TO_TICKS(10));
     }
 }
@@ -104,6 +126,17 @@ void IRAM_ATTR handleButtonPress() {
         // set flag
         buttonPressed = true;
         lastPressTime = currentTime;
+    }
+}
+
+void IRAM_ATTR handleSwitchToggle() {
+    static unsigned long lastToggleTime = 0;
+    unsigned long currentTime = millis();
+
+    if (currentTime - lastToggleTime > BUTTON_DEBOUNCE_MS) {
+        switchChanged = true;
+        lastToggleTime = currentTime;
+        // volume changed in lt() task
     }
 }
 
@@ -187,9 +220,12 @@ void handleCommand(String cmd) {
     cmd.trim();
     if (cmd.length() == 0) return;
 
-    if (cmd.startsWith("v")) {
+    if (cmd.startsWith("r")) {
+        serialPrintf("Restarting...\n");
+        ESP.restart();
+    } else if (cmd.startsWith("v")) {
         if (cmd.length() == 1) {
-            serialPrintf("Current volume: %d%%\n", volumePercent);
+            serialPrintf("Current volume: %d%% (%s)\n", useHighVolume ? highVolumePercent : lowVolumePercent, useHighVolume ? "high" : "low");
             return;
         }
         char action = cmd.charAt(1);
@@ -200,6 +236,7 @@ void handleCommand(String cmd) {
         if (vol == 0 && volumeStr != "0") {
             serialPrintf("Invalid input! Please enter a valid integer.\n");
         } else {
+            uint8_t volumePercent = vol; // Start with the current volume
             switch (action) {
                 case '.':
                     volumePercent = vol;
@@ -214,7 +251,12 @@ void handleCommand(String cmd) {
                     serialPrintf("Invalid action! Use '.', '+', or '-'.\n");
                     return;
             }
-            setVolume(volumePercent);
+            if (useHighVolume) {
+                highVolumePercent = volumePercent;
+            } else {
+                lowVolumePercent = volumePercent;
+            }
+            setVolume();
             serialPrintf("Set volume: %d%%\n", volumePercent);
         }
     } else if (cmd.startsWith("c")) {
@@ -225,7 +267,7 @@ void handleCommand(String cmd) {
                 serialPrintf("Failed to open config file for reading\n");
                 return;
             }
-            serialPrintf("Current config:\n");
+            serialPrintf("\nCurrent config:\n");
             while (configFile.available()) {
                 String line = configFile.readStringUntil('\n');
                 serialPrintf("%s\n", line.c_str());
@@ -235,12 +277,16 @@ void handleCommand(String cmd) {
         } else if (cmd.length() == 2) {
             loadConfig();
             serialPrintf("Config reloaded from file.\n");
+            return;
         }
 
         String configLine = cmd.substring(2);
-        char key = configLine.charAt(0);
-        
-        if (configLine.length() == 1) {
+        // key-value are separated by . in cmds
+        int valueSeparatorIndex = configLine.indexOf('.');
+        String key = configLine.substring(0, valueSeparatorIndex == -1 ? configLine.length() : valueSeparatorIndex);
+        key.trim();
+
+        if (valueSeparatorIndex == -1) {
             // read existing value
             File configFile = SPIFFS.open(CONFIG_FILE, FILE_READ);
             if (!configFile) {
@@ -252,22 +298,31 @@ void handleCommand(String cmd) {
                 line = configFile.readStringUntil('\n');
                 line.trim();
                 if (line.length() == 0 || line.startsWith("#")) continue; // Skip empty lines and comments
-                if (line.charAt(0) == key) {
-                    String value = line.substring(2);
-                    serialPrintf("Config %c: %s\n", key, value.c_str());
+                
+                int lineEqualsIndex = line.indexOf('=');
+                if (lineEqualsIndex == -1) continue; // Skip invalid lines
+                String lineKey = line.substring(0, lineEqualsIndex);
+                lineKey.trim();
+
+                if (lineKey == key) {
+                    String value = line.substring(lineEqualsIndex + 1);
+                    value.trim();
+                    serialPrintf("Config %s: %s\n", key.c_str(), value.c_str());
                     configFile.close();
                     return;
                 }
             }
 
             configFile.close();
-            return serialPrintf("Config %c not found\n", key);
+            serialPrintf("Config %s not found\n", key.c_str());
+            return;
         }
 
         // set new value
-        String value = configLine.substring(2);
+        String value = configLine.substring(valueSeparatorIndex + 1);
+        value.trim();
         setConfig(key, value);
-        serialPrintf("Set config %c to %s. Some values may require a restart to take effect.\n", key, value.c_str());
+        serialPrintf("Set config %s to %s. Some values may require a restart to take effect, or running `c.` to reload the config.\n", key.c_str(), value.c_str());
     } else {
         serialPrintf("Unknown command: %s\n", cmd);
     }
@@ -284,7 +339,10 @@ void loadConfig() {
     if (!configFile) {
         serialPrintf("Failed to open config file for reading, using default settings.\n");
         // Set default values if the config file doesn't exist
-        setVolume(DEFAULT_VOLUME_PERCENT);
+        highVolumePercent = DEFAULT_VOLUME_HIGH_PERCENT;
+        lowVolumePercent = DEFAULT_VOLUME_LOW_PERCENT;
+        setVolume();
+
         enableButton = DEFAULT_BUTTON_ENABLE;
         return;
     }
@@ -297,41 +355,40 @@ void loadConfig() {
         line.trim();
         if (line.length() == 0 || line.startsWith("#")) continue; // Skip empty lines and comments
         
-        char key = line.charAt(0);
-        String value = line.substring(2);
+        int lineEqualsIndex = line.indexOf('=');
+        if (lineEqualsIndex == -1) continue; // Skip invalid lines
+        String key = line.substring(0, lineEqualsIndex);
+        key.trim();
+        String value = line.substring(lineEqualsIndex + 1);
         value.trim();
-        
-        switch (key) {
-            case 'v':
-                volumePercent = value.toInt();
-                setVolume(volumePercent);
-                serialPrintf("Loaded volume: %d%%\n", volumePercent);
-                break;
-            case 'm':
-                // Handle mode if needed
-                break;
-            case 's':
-                // Handle SSID if needed
-                break;
-            case 'p':
-                // Handle password if needed
-                break;
 
-            case 'b':
-                enableButton = (value == "1");
-                serialPrintf("Loaded button enable: %s\n", enableButton ? "true" : "false");
-                break;
-            
-            default:
-                serialPrintf("Unknown config key: %c\n", key);
-                break;
+        if (key.startsWith("v")) {
+            // Handle volume keys
+            if (key == "vh") {
+                highVolumePercent = value.toInt();
+                serialPrintf("Loaded high volume: %d%%\n", highVolumePercent);
+            } else if (key == "vl") {
+                lowVolumePercent = value.toInt();
+                serialPrintf("Loaded low volume: %d%%\n", lowVolumePercent);
+            }
+        } else if (key == "m") {
+            // Handle mode if needed
+        } else if (key == "s") {
+            // Handle SSID if needed
+        } else if (key == "p") {
+            // Handle password if needed
+        } else if (key == "b") {
+            enableButton = (value == "1");
+            serialPrintf("Loaded button enable: %s\n", enableButton ? "true" : "false");
+        } else {
+            serialPrintf("Unknown config key: %s\n", key.c_str());
         }
     }
 
     configFile.close();
 }
 
-void setConfig(char key, String value) {
+void setConfig(String key, String value) {
     File configFile = SPIFFS.open(CONFIG_FILE, FILE_READ);
     if (!configFile) {
         serialPrintf("Failed to open config file for reading\n");
@@ -349,9 +406,14 @@ void setConfig(char key, String value) {
             continue; // Skip empty lines and comments
         }
 
-        char currentKey = line.charAt(0);
+        int equalsIndex = line.indexOf('=');
+        if (equalsIndex == -1) {
+            newConfig += line + "\n"; // Invalid line, keep it as is
+            continue;
+        }
+        String currentKey = line.substring(0, equalsIndex);
         if (currentKey == key) {
-            newConfig += String(key) + "=" + value + "\n";
+            newConfig += key + "=" + value + "\n";
             keyFound = true;
         } else {
             newConfig += line + "\n";
@@ -359,8 +421,8 @@ void setConfig(char key, String value) {
     }
 
     if (!keyFound) {
-        serialPrintf("Key %c not found in config, adding it.\n", key);
-        newConfig += String(key) + "=" + value + "\n";
+        serialPrintf("Key %s not found in config, adding it.\n", key.c_str());
+        newConfig += key + "=" + value + "\n";
     }
 
     // Reopen the file in write mode to overwrite with new config
@@ -381,13 +443,17 @@ void mute(bool setVol) {
 
 void unmute(bool setVol) {
     if (MUTE >= 0) digitalWrite(MUTE, LOW);
-    if (setVol) setVolume(volumePercent);
+    if (setVol) setVolume();
 }
 
-void setVolume(uint8_t percent) {
-    volumePercent = percent;
-    uint8_t value = volumePercentToValue(volumePercent);
+/**
+ * Set volume based on the current state of useHighVolume.
+ */
+void setVolume() {
+    uint8_t v = useHighVolume ? highVolumePercent : lowVolumePercent;
+    uint8_t value = volumePercentToValue(v);
     a2dpSink.set_volume(value);
+    serialPrintf("Set volume to %d%% (%s)\n", v, useHighVolume ? "high" : "low");
 }
 
 uint8_t volumePercentToValue(uint8_t percent) {
