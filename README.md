@@ -63,6 +63,8 @@ The same commands are also accepted via UART Serial.
 Responses are sent to both UART and BTSerial regardless of where the command was sent (some debug logs on startup are only sent to UART).  
 Commands are terminated with a newline (`\n`).
 
+- `r` - Restart the device _(uses `ESP.restart()`)_
+
 - `v` - Print current volume
 - `v.<value>` - Set volume to specified value (Integer from 0-100)
 - `v+<value>` - Increase volume by value

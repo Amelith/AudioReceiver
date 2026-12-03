@@ -224,8 +224,16 @@ void handleCommand(String cmd) {
         serialPrintf("Restarting...\n");
         ESP.restart();
     } else if (cmd.startsWith("v")) {
+        uint8_t current = useHighVolume ? highVolumePercent : lowVolumePercent;
+        const char* highLow = useHighVolume ? "high" : "low";
         if (cmd.length() == 1) {
-            serialPrintf("Current volume: %d%% (%s)\n", useHighVolume ? highVolumePercent : lowVolumePercent, useHighVolume ? "high" : "low");
+            serialPrintf("Current volume: %d%% (%s)\n", current, highLow);
+
+            // check if actual volume is different from the saved value
+            uint8_t actualVolume = volumeValueToPercent(a2dpSink.get_volume());
+            if (actualVolume != current) {
+                serialPrintf("Warning: Actual volume is %d%%, which differs from the configured %s volume of %d%%. This is most likely a programming error, and should be reported or fixed.\n", actualVolume, highLow, current);
+            }
             return;
         }
         char action = cmd.charAt(1);
@@ -236,28 +244,28 @@ void handleCommand(String cmd) {
         if (vol == 0 && volumeStr != "0") {
             serialPrintf("Invalid input! Please enter a valid integer.\n");
         } else {
-            uint8_t volumePercent = vol; // Start with the current volume
+            uint8_t newVolumePercent = current;
             switch (action) {
                 case '.':
-                    volumePercent = vol;
+                    newVolumePercent = vol;
                     break;
                 case '+':
-                    volumePercent = std::min(volumePercent + vol, 100);
+                    newVolumePercent = std::min(current + vol, 100);
                     break;
                 case '-':
-                    volumePercent = std::max(volumePercent - vol, 0);
+                    newVolumePercent = std::max(current - vol, 0);
                     break;
                 default:
-                    serialPrintf("Invalid action! Use '.', '+', or '-'.\n");
+                    serialPrintf("Invalid action! Use '.', '+', or '-'. Current volume: %d%% (%s)\n", current, highLow);
                     return;
             }
             if (useHighVolume) {
-                highVolumePercent = volumePercent;
+                highVolumePercent = newVolumePercent;
             } else {
-                lowVolumePercent = volumePercent;
+                lowVolumePercent = newVolumePercent;
             }
             setVolume();
-            serialPrintf("Set volume: %d%%\n", volumePercent);
+            serialPrintf("Set %s volume: %d%%\n", highLow, newVolumePercent);
         }
     } else if (cmd.startsWith("c")) {
         if (cmd.length() == 1) {
@@ -371,6 +379,7 @@ void loadConfig() {
                 lowVolumePercent = value.toInt();
                 serialPrintf("Loaded low volume: %d%%\n", lowVolumePercent);
             }
+            setVolume();
         } else if (key == "m") {
             // Handle mode if needed
         } else if (key == "s") {
@@ -433,6 +442,11 @@ void setConfig(String key, String value) {
         configFile.close();
     } else {
         serialPrintf("Failed to open config file for writing\n");
+    }
+
+    // apply certain configs
+    if (key.startsWith("v")) {
+        setVolume();
     }
 }
 
