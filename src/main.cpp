@@ -47,8 +47,11 @@ void serialPrintf(const char* s, Args... args);
 
 void setup() {
     Serial.begin(115200);
-    if (MUTE >= 0) pinMode(MUTE, OUTPUT);
-    mute(); // mute until playback starts
+    if (MUTE >= 0) {
+        pinMode(MUTE, OUTPUT);
+        // mute until playback starts
+        digitalWrite(MUTE, HIGH);
+    }
 
     setupA2DP();
     a2dpSink.set_volume(0);
@@ -231,7 +234,9 @@ void handleCommand(String cmd) {
 
             // check if actual volume is different from the saved value
             uint8_t actualVolume = volumeValueToPercent(a2dpSink.get_volume());
-            if (actualVolume != current) {
+            // volume gets set to 0 when not playing -> ignore if not playing and actual volume is 0
+            // also allow 1% difference due to rounding
+            if ((actualVolume < current - 1 || actualVolume > current + 1) && (actualVolume != 0 || isPlaying && actualVolume == 0)) {
                 serialPrintf("Warning: Actual volume is %d%%, which differs from the configured %s volume of %d%%. This is most likely a programming error, and should be reported or fixed.\n", actualVolume, highLow, current);
             }
             return;
