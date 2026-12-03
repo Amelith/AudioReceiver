@@ -46,7 +46,7 @@ p=MyWiFiPassword
 - Flash the image to ESP using "Upload Filesystem Image" or `platformio run --target uploadfs --environment esp32dev`  
 
 Replace esp32dev with whatever device you're using (specified in [platformio.ini](platformio.ini); see a full list of boards PIO supports along with their board ID [here](https://docs.platformio.org/en/latest/boards/index.html)).  
-(Keys can be characters or strings; it's just mostly single characters here because initially the system only supported single character config keys.)
+Keys can be characters or strings.  
 
 ### Flashing the program using PlatformIO
 Plug the ESP32 into the system.  
@@ -81,14 +81,15 @@ Writing an unknown configuration value adds it to the file (but the file needs t
 
 Examples:
 ```
-v       // read current effective volume
-v.60    // set to 60%
-v+10    // add 10% (now 70%)
+v           // read current effective volume
+v.60        // set to 60%
+v+10        // add 10% (now 70%)
 
-c       // print entire config
-c.vh    // read default high volume (not the temporary value set via `v.`-commands)
-c.vl.80 // set default low volume to 80
+c           // print entire config
+c.vh        // read default high volume (not the temporary value set via `v.`-commands)
+c.vl.80     // set default low volume to 80
 ```
+_Changing the volume config (`c.vl` / `c.vh`) only supports absolute values._
 
 #### Volume switch
 You can switch between high/low volume using a hardware switch. (I use the audio receiver with different speakers that require different volumes; this simplifies switching between them.)  

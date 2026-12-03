@@ -48,7 +48,7 @@ void serialPrintf(const char* s, Args... args);
 void setup() {
     Serial.begin(115200);
     if (MUTE >= 0) pinMode(MUTE, OUTPUT);
-    mute(); // mute until connected
+    mute(); // mute until playback starts
 
     setupA2DP();
     a2dpSink.set_volume(0);
@@ -289,13 +289,15 @@ void handleCommand(String cmd) {
         }
 
         String configLine = cmd.substring(2);
-        // key-value are separated by . in cmds
+        // key-value are generally separated by . in cmds, but support = too
         int valueSeparatorIndex = configLine.indexOf('.');
+        if (valueSeparatorIndex == -1) valueSeparatorIndex = configLine.indexOf('=');
+
         String key = configLine.substring(0, valueSeparatorIndex == -1 ? configLine.length() : valueSeparatorIndex);
         key.trim();
 
         if (valueSeparatorIndex == -1) {
-            // read existing value
+            // No value present -> read existing value
             File configFile = SPIFFS.open(CONFIG_FILE, FILE_READ);
             if (!configFile) {
                 serialPrintf("Failed to open config file for reading\n");
@@ -370,16 +372,12 @@ void loadConfig() {
         String value = line.substring(lineEqualsIndex + 1);
         value.trim();
 
-        if (key.startsWith("v")) {
-            // Handle volume keys
-            if (key == "vh") {
-                highVolumePercent = value.toInt();
-                serialPrintf("Loaded high volume: %d%%\n", highVolumePercent);
-            } else if (key == "vl") {
-                lowVolumePercent = value.toInt();
-                serialPrintf("Loaded low volume: %d%%\n", lowVolumePercent);
-            }
-            setVolume();
+        if (key == "vh") {
+            highVolumePercent = value.toInt();
+            serialPrintf("Loaded high volume: %d%%\n", highVolumePercent);
+        } else if (key == "vl") {
+            lowVolumePercent = value.toInt();
+            serialPrintf("Loaded low volume: %d%%\n", lowVolumePercent);
         } else if (key == "m") {
             // Handle mode if needed
         } else if (key == "s") {
@@ -394,6 +392,7 @@ void loadConfig() {
         }
     }
 
+    setVolume();
     configFile.close();
 }
 
